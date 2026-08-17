@@ -1,0 +1,4 @@
+Model dianalisis: E3 - Transfer Learning
+Total gambar salah prediksi (dari SELURUH test set, 280 dari 2513):
+Organic salah diprediksi jadi Recyclable: 31
+Recyclable salah diprediksi jadi Organic: 249
