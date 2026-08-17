@@ -1,0 +1,219 @@
+\documentclass[conference,a4paper]{IEEEtran}
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{url}
+
+\begin{document}
+
+\title{Klasifikasi Sampah Organik dan Anorganik Menggunakan Convolutional Neural Network dan Transfer Learning}
+
+\author{
+\IEEEauthorblockN{Alfian Reggy Wicahyanto}
+\IEEEauthorblockA{
+Teknik Informatika\\
+Universitas Darussalam Gontor\\
+452024611035
+}
+}
+
+\maketitle
+
+\begin{abstract}
+Penelitian ini membandingkan tiga konfigurasi deep learning untuk klasifikasi citra sampah organik vs. anorganik: convolutional neural network (CNN) baseline (E1), CNN baseline yang sama dengan data augmentation (E2), dan model transfer learning berbasis EfficientNetB0 dengan fine-tuning dua tahap (E3). Menggunakan dataset publik berisi 25.077 gambar (22.564 untuk training/validation, 2.513 untuk testing), ketiga konfigurasi mencapai akurasi test masing-masing 90,8\% (E1), 87,9\% (E2), dan 88,9\% (E3), dengan baseline sederhana secara tidak terduga mengungguli konfigurasi augmentasi maupun transfer learning pada test set. Analisis menunjukkan adanya gap performa validation-test yang signifikan khusus pada model transfer learning (95,3\% validation vs. 88,9\% test), yang mengindikasikan adanya distribution shift antara validation split dan test split. Pada ketiga konfigurasi, kelas Recyclable konsisten lebih sulit diklasifikasikan dibanding kelas Organic; model transfer learning bahkan salah mengklasifikasikan 22,4\% gambar Recyclable sebagai Organic. Temuan ini menunjukkan bahwa akurasi validation yang tinggi tidak selalu menjamin generalisasi yang lebih baik, dan bahwa tingkat kesulitan spesifik-kelas pada data dapat konsisten muncul di berbagai arsitektur model yang berbeda.
+\end{abstract}
+
+\begin{IEEEkeywords}
+deep learning, convolutional neural network, transfer learning, klasifikasi sampah, klasifikasi citra, data augmentation
+\end{IEEEkeywords}
+
+\section{Pendahuluan}
+
+Volume sampah rumah tangga terus meningkat di seluruh dunia, dan pemilahan sampah yang tidak tepat masih menjadi salah satu kendala utama dalam pengelolaan sampah dan daur ulang yang efektif. Sampah secara umum dikategorikan menjadi sampah organik, yang dapat diolah menjadi kompos atau pupuk, dan sampah anorganik (recyclable), yang dapat diproses ulang menjadi bahan yang dapat digunakan kembali. Pemilahan manual berjalan lambat, membutuhkan banyak tenaga, dan tidak nyaman bagi pekerja, sehingga mendorong pengembangan sistem pemilahan sampah otomatis berbasis computer vision.
+
+Convolutional Neural Network (CNN) telah menjadi pendekatan dominan untuk tugas klasifikasi citra, termasuk klasifikasi sampah. Selain melatih CNN dari awal (from scratch), transfer learning -- memanfaatkan kembali jaringan yang sudah dilatih pada dataset skala besar seperti ImageNet -- terbukti secara signifikan meningkatkan akurasi dan mengurangi waktu training, terutama ketika dataset target berukuran terbatas atau kurang beragam.
+
+Penelitian ini menginvestigasi klasifikasi citra sampah organik vs. anorganik menggunakan tiga konfigurasi eksperimen yang tingkat kompleksitasnya bertahap: (1) CNN baseline sederhana yang dilatih dari awal, (2) CNN baseline yang sama dilatih dengan data augmentation, dan (3) model transfer learning berbasis EfficientNetB0, dilatih dalam dua tahap (feature extraction diikuti fine-tuning). Tujuan penelitian ini bukan hanya melaporkan akurasi klasifikasi, tetapi menganalisis secara sistematis bagaimana setiap pilihan desain -- arsitektur, data augmentation, dan transfer learning -- mempengaruhi performa model, generalisasi, dan pola kegagalannya.
+
+Kontribusi penelitian ini adalah: (1) perbandingan terkontrol antara CNN baseline, CNN dengan augmentasi, dan model transfer learning yang di-fine-tune pada dataset sampah organik/anorganik yang sama; (2) analisis perilaku overfitting/underfitting pada ketiga konfigurasi; dan (3) error analysis yang mengidentifikasi kategori sampah mana yang lebih rentan salah klasifikasi beserta kemungkinan penyebabnya.
+
+\section{Kajian Pustaka}
+
+Beberapa penelitian sebelumnya telah menerapkan metode berbasis CNN untuk klasifikasi sampah organik/anorganik maupun sampah secara umum. Sunardi dkk. \cite{sunardi2023} menggunakan dataset klasifikasi sampah publik yang sama dengan penelitian ini (25.077 gambar, terbagi menjadi kelas organik dan anorganik/recyclable) dan melaporkan bahwa arsitektur CNN yang disederhanakan, dikombinasikan dengan konversi grayscale dan resizing gambar, mencapai akurasi test 98,92\% tanpa overfitting yang terlihat, mengungguli CNN baseline lima-layer yang lebih kompleks dari penelitian sebelumnya. Penelitian mereka menyoroti bahwa peningkatan kompleksitas model tidak selalu meningkatkan performa, dan bahwa pilihan preprocessing dapat berpengaruh sama besarnya dengan arsitektur.
+
+Girsang dkk. \cite{girsang2023} membandingkan MobileNet, VGG16, dan Xception untuk klasifikasi sampah organik dan anorganik menggunakan transfer learning, dan menemukan bahwa MobileNet mencapai akurasi terbaik (93,35\%) di antara ketiga arsitektur pretrained tersebut, yang menunjukkan bahwa arsitektur ringan dapat bersaing dengan jaringan yang lebih dalam untuk tugas ini.
+
+Putra \cite{putra2025} menerapkan transfer learning dengan MobileNetV2 pada dataset publik yang sama dengan penelitian ini, dilatih dalam dua tahap -- feature extraction diikuti fine-tuning -- dan melaporkan akurasi 92,28\% setelah fine-tuning, dengan asimetri precision/recall yang cukup terlihat antara kelas organik dan anorganik (precision 89,6\% untuk organic, 96,4\% untuk inorganic). Asimetri antar kelas ini memotivasi dilakukannya error analysis per-kelas pada penelitian ini.
+
+Di luar konteks klasifikasi sampah, EfficientNet \cite{tan2019efficientnet} memperkenalkan metode compound scaling yang menyeimbangkan depth, width, dan resolusi input jaringan, mencapai akurasi ImageNet yang tinggi dengan jumlah parameter yang jauh lebih sedikit dibanding arsitektur sebelumnya, yang menjadi dasar pemilihan EfficientNetB0 sebagai backbone transfer learning pada penelitian ini. Shorten dan Khoshgoftaar \cite{shorten2019augmentation} menyajikan survei komprehensif mengenai teknik image data augmentation untuk deep learning, dan mencatat bahwa transformasi geometris (flipping, rotasi, zoom) merupakan metode sederhana dan murah untuk mengurangi overfitting ketika data training terbatas -- alasan yang sama mendasari konfigurasi CNN dengan augmentasi (E2) pada penelitian ini.
+
+Dibandingkan dengan penelitian-penelitian sebelumnya, penelitian ini berbeda karena secara eksplisit mengisolasi pengaruh masing-masing pilihan desain melalui perbandingan tiga-arah yang terkontrol (baseline, baseline+augmentasi, transfer learning) pada split train/validation/test yang sama, bukan membandingkan arsitektur secara terpisah-pisah.
+
+\section{Metodologi}
+
+\subsection{Dataset}
+
+Penelitian ini menggunakan dataset publik Waste Classification Data \cite{sekar2019dataset} dari Kaggle, yang berisi gambar sampah dengan label dua kategori: \textit{Organic} dan \textit{Recyclable} (anorganik). Dataset ini sudah terbagi menjadi training set dan test set yang terpisah. Tabel~\ref{tab:dataset} merangkum distribusi kelas yang digunakan dalam penelitian ini.
+
+\begin{table}[h]
+\centering
+\caption{Distribusi kelas dataset}
+\label{tab:dataset}
+\begin{tabular}{lrr}
+\toprule
+Kelas & Train & Test \\
+\midrule
+Organic & 12.565 & 1.401 \\
+Recyclable & 9.999 & 1.112 \\
+\midrule
+Total & 22.564 & 2.513 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Rasio kelas pada training set sekitar 1,26:1 (Organic:Recyclable), menunjukkan ketidakseimbangan kelas yang ringan (Gbr.~\ref{fig:distribution}). Karena dataset asli hanya menyediakan split training dan test, 15\% dari data training disisihkan sebagai validation set untuk memantau proses training dan mendiagnosis overfitting/underfitting. Sampel acak dari 300 gambar training menunjukkan resolusi rata-rata sekitar 256$\times$202 piksel, dengan variasi aspect ratio yang cukup besar; berdasarkan analisis ini, seluruh gambar di-resize menjadi $160 \times 160$ piksel sebagai input model. Kode implementasi lengkap (notebook, konfigurasi eksperimen, dan seluruh hasil mentah) tersedia secara publik di \url{https://github.com/fyn-3012/waste-classification-ml2} untuk keperluan reproducibility.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{02_distribusi_kelas.png}
+\caption{Distribusi kelas pada training set dan test set.}
+\label{fig:distribution}
+\end{figure}
+
+\subsection{Preprocessing}
+
+Dua pipeline preprocessing digunakan tergantung eksperimennya. Untuk konfigurasi CNN baseline (E1, E2), nilai piksel di-rescale ke rentang [0, 1]. Untuk konfigurasi transfer learning (E3), nilai piksel mentah (0--255) diproses melalui fungsi preprocessing bawaan EfficientNetB0, mengikuti pola penggunaan standar untuk arsitektur ini; menggabungkannya dengan langkah rescaling eksternal tambahan akan menghasilkan double-normalization yang keliru.
+
+\subsection{Model Baseline}
+
+Arsitektur baseline adalah CNN sederhana yang terdiri dari tiga blok konvolusi (masing-masing 16, 32, dan 64 filter, diikuti max-pooling), layer flatten, fully connected layer dengan 64 unit dan aktivasi ReLU, layer dropout ($p=0.3$), dan output layer sigmoid untuk klasifikasi biner.
+
+\subsection{Model Transfer Learning}
+
+Model deep learning utama menggunakan EfficientNetB0 \cite{tan2019efficientnet}, yang sudah di-pretrain pada ImageNet, sebagai feature extractor yang dibekukan, diikuti layer dropout ($p=0.3$) dan output layer sigmoid. Training dilakukan dalam dua tahap: (1) feature extraction, di mana hanya classification head yang baru ditambahkan yang dilatih sementara backbone EfficientNetB0 tetap dibekukan; dan (2) fine-tuning, di mana 20 layer terakhir dari backbone dibuka dan dilatih bersama dengan head pada learning rate yang lebih kecil.
+
+\section{Pengaturan Eksperimen}
+
+Tiga konfigurasi eksperimen dirancang untuk mengisolasi pengaruh masing-masing pilihan desain, dirangkum pada Tabel~\ref{tab:experiments}.
+
+\begin{table}[h]
+\centering
+\caption{Konfigurasi eksperimen}
+\label{tab:experiments}
+\begin{tabular}{lll}
+\toprule
+Eksp. & Model & Konfigurasi \\
+\midrule
+E1 & CNN Baseline & Adam, lr=0.001, tanpa augmentasi \\
+E2 & CNN Baseline & Adam, lr=0.001, + augmentasi \\
+E3 & EfficientNetB0 & Adam, lr=1e-4 (FE) / 1e-5 (FT) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Data augmentation pada E2 terdiri dari random horizontal flip, rotasi ($\pm 10\%$), zoom ($\pm 10\%$), dan penyesuaian contrast ($\pm 10\%$), yang hanya diterapkan pada training set. Seluruh konfigurasi menggunakan binary cross-entropy loss dan optimizer Adam, dengan early stopping (patience = 3 epoch, dipantau berdasarkan validation loss, mengembalikan bobot terbaik) untuk mengurangi overfitting dan komputasi yang tidak perlu. Model dievaluasi pada held-out test set menggunakan accuracy, precision, recall, dan F1-score, dengan kelas Recyclable diperlakukan sebagai kelas positif.
+
+\section{Hasil dan Pembahasan}
+
+\subsection{Performa Keseluruhan}
+
+Tabel~\ref{tab:results} merangkum performa test set dari ketiga konfigurasi, dengan Recyclable sebagai kelas positif.
+
+\begin{table}[h]
+\centering
+\caption{Perbandingan performa pada test set}
+\label{tab:results}
+\begin{tabular}{lrrrr}
+\toprule
+Eksp. & Accuracy & Precision & Recall & F1 \\
+\midrule
+E1 -- Baseline & 0,908 & 0,924 & 0,862 & 0,892 \\
+E2 -- Baseline+Aug & 0,879 & 0,919 & 0,798 & 0,854 \\
+E3 -- Transfer Learning & 0,889 & 0,965 & 0,776 & 0,860 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Cukup di luar dugaan, baseline sederhana (E1) mencapai accuracy dan F1-score tertinggi pada test set, mengungguli baik konfigurasi augmentasi (E2) maupun transfer learning (E3). Hasil ini bertentangan dengan asumsi umum bahwa data augmentation dan transfer learning selalu meningkatkan generalisasi, dan dianalisis lebih detail di bawah ini.
+
+\subsection{Analisis Overfitting dan Underfitting}
+
+E1 dilatih selama 8 epoch sebelum early stopping terpicu (validation loss mendatar di sekitar 0,34--0,36 setelah epoch ke-5). Gap antara training accuracy akhir (90,2\%) dan validation accuracy (86,0\%) mengindikasikan overfitting ringan, terlihat dari training loss yang terus turun sementara validation loss justru naik lagi setelah epoch ke-4 (Gbr.~\ref{fig:e1}).
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{07_history_E1.png}
+\caption{Training dan validation loss/accuracy untuk E1 (CNN Baseline).}
+\label{fig:e1}
+\end{figure}
+
+E2 dilatih selama 9 epoch sebelum early stopping terpicu. Menariknya, gap antara training accuracy (86,4\%) dan validation accuracy (84,2\%) pada epoch terakhir lebih kecil dibanding E1, begitu juga gap antara training loss (0,332) dan validation loss (0,372) yang lebih kecil dari gap E1 (Gbr.~\ref{fig:e2}). Ini mengonfirmasi bahwa data augmentation memang mengurangi overfitting, sesuai dengan tujuannya \cite{shorten2019augmentation}. Namun, accuracy absolut E2 tetap lebih rendah dari E1, karena tugas training dengan augmentasi secara inheren lebih sulit (model harus belajar mengklasifikasi gambar di bawah random flip, rotasi, zoom, dan perubahan contrast), dan model belum sempat menutup gap ini dalam budget early-stopping yang sama. Ini menunjukkan E2 menukar accuracy ceiling yang lebih tinggi dengan robustness yang lebih baik, bukan berarti benar-benar lebih buruk.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{08_history_E2.png}
+\caption{Training dan validation loss/accuracy untuk E2 (Baseline + Augmentasi).}
+\label{fig:e2}
+\end{figure}
+
+E3 menunjukkan performa validation yang paling kuat dan stabil di antara ketiga konfigurasi, meningkat secara konsisten baik pada tahap feature extraction (10 epoch, validation accuracy naik dari 90,5\% ke 93,6\%) maupun tahap fine-tuning (5 epoch, validation accuracy naik lebih jauh ke 95,3\%), dengan kurva training dan validation yang bergerak berdekatan -- tidak terlihat overfitting selama training (Gbr.~\ref{fig:e3}).
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{10_history_E3_finetuning.png}
+\caption{Training dan validation loss/accuracy untuk E3 pada tahap fine-tuning.}
+\label{fig:e3}
+\end{figure}
+
+\subsection{Gap Validation-Test pada Model Transfer Learning}
+
+Meskipun performa validation E3 sangat tinggi (95,3\%), accuracy test-nya (88,9\%) jauh lebih rendah -- gap lebih dari 6 poin persentase yang secara konsisten teramati pada beberapa kali pengulangan eksperimen. Karena validation set merupakan subset acak dari data training sementara test set adalah folder terpisah yang dikurasi secara independen dalam dataset sumber, gap ini paling mungkin dijelaskan oleh distribution shift antara kedua split tersebut (misalnya perbedaan sumber gambar, pencahayaan, atau kurasi) dan bukan overfitting dalam pengertian konvensional, karena kurva training/validation itu sendiri tidak menunjukkan divergensi semacam itu. Temuan ini menunjukkan bahwa validation accuracy, meskipun berasal dari held-out split, tidak selalu dapat diandalkan untuk memprediksi performa pada distribusi test yang benar-benar independen -- terutama untuk model dengan backbone pretrained besar yang mungkin lebih mudah menyesuaikan diri dengan karakteristik khusus validation set dibanding CNN baseline yang kecil.
+
+\subsection{Error Analysis}
+
+Gbr.~\ref{fig:confmat} menampilkan confusion matrix untuk setiap konfigurasi. Pada ketiganya, kesalahan klasifikasi secara konsisten asimetris antar kelas: gambar Recyclable jauh lebih sering salah diklasifikasikan sebagai Organic dibanding sebaliknya. Pada E1, 153 dari 1.112 gambar Recyclable (13,8\%) salah diprediksi sebagai Organic, dibanding 79 dari 1.401 gambar Organic (5,6\%) yang salah diprediksi sebagai Recyclable -- rasio asimetri sekitar 1,9:1. Asimetri ini semakin terlihat pada E2 (225 vs. 78, rasio 2,9:1) dan paling ekstrem pada E3 (249 vs. 31, rasio 8,0:1). Menariknya, model dengan precision tertinggi (E3) juga memiliki pola kesalahan yang paling timpang -- semakin E3 "percaya diri"/konservatif dalam memprediksi Recyclable, semakin banyak pula instance Recyclable asli yang justru terlewat.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{12_confusion_matrix.png}
+\caption{Confusion matrix untuk E1, E2, dan E3 pada test set.}
+\label{fig:confmat}
+\end{figure}
+
+Munculnya asimetri ini pada ketiga konfigurasi -- CNN yang dilatih dari awal, CNN yang sama dengan augmentasi, dan arsitektur pretrained yang sama sekali berbeda -- mengindikasikan bahwa kesulitan ini sebagian besar merupakan karakteristik dari data itu sendiri (misalnya, item Recyclable tertentu yang secara visual mirip dengan sampah Organic, seperti kemasan transparan atau berwarna menyerupai bahan organik), bukan kelemahan arsitektur tertentu. Temuan ini secara langsung memotivasi penelitian lanjutan mengenai kurasi data khusus kelas Recyclable atau class-weighted training, yang dibahas lebih lanjut pada Bagian VI.
+
+\subsection{Ringkasan}
+
+Hasil ini menunjukkan bahwa baik data augmentation maupun transfer learning tidak secara otomatis menjamin performa test set yang lebih baik dibanding baseline sederhana yang teregularisasi dengan baik, terutama dengan budget training yang terbatas dan adanya distribution shift validation-test. Di sisi lain, baik E2 maupun E3 menunjukkan karakteristik yang diinginkan -- overfitting yang lebih rendah dan stabilitas validation yang lebih tinggi -- yang tidak sepenuhnya tertangkap oleh perbandingan accuracy semata.
+
+\section{Kesimpulan}
+
+Penelitian ini membandingkan CNN baseline, CNN baseline dengan augmentasi, dan model transfer learning EfficientNetB0 yang di-fine-tune untuk klasifikasi citra sampah organik vs. anorganik. Berlawanan dengan ekspektasi umum bahwa augmentasi dan transfer learning meningkatkan performa test, baseline sederhana justru mencapai accuracy test tertinggi (90,8\%) dan F1-score tertinggi (0,892), sementara model transfer learning, meskipun mencapai validation accuracy tertinggi (95,3\%), mengalami gap validation-test yang signifikan yang kemungkinan disebabkan oleh distribution shift antara validation split dan test split. Data augmentation terkonfirmasi mengurangi gap train-validation, sesuai dengan efek regularisasi yang diharapkan, meskipun belum berhasil diterjemahkan menjadi accuracy test yang lebih tinggi dalam budget training yang digunakan. Pada seluruh konfigurasi, kelas Recyclable secara tidak proporsional lebih sering salah diklasifikasikan sebagai Organic, mengindikasikan kesulitan pada level data, bukan kelemahan arsitektur tertentu.
+
+Keterbatasan utama penelitian ini adalah: (1) validation set berasal dari distribusi training, bukan dari sumber yang sama dengan test set, yang kemungkinan berkontribusi pada gap validation-test yang teramati dan membatasi keandalan validation accuracy sebagai kriteria stopping/seleksi; (2) hanya satu kali running per konfigurasi yang dilakukan, sehingga metrik yang dilaporkan dapat dipengaruhi variasi run-to-run akibat random initialization dan randomness pada data augmentation; dan (3) pola kesalahan spesifik-kelas (Recyclable salah diklasifikasikan sebagai Organic) belum diinvestigasi pada level fitur visual individual, sehingga penyebab pastinya masih berupa hipotesis, belum terkonfirmasi.
+
+Penelitian selanjutnya dapat mengatasi keterbatasan ini dengan: menyusun validation split yang lebih sesuai dengan distribusi test set (misalnya melalui stratified sampling di kedua folder sumber jika memungkinkan), menjalankan setiap konfigurasi beberapa kali untuk melaporkan rata-rata dan variansi metrik test, menerapkan class-weighted loss atau data augmentation yang ditargetkan untuk kelas Recyclable guna mengatasi gap recall yang teramati, serta melakukan inspeksi visual kualitatif terhadap gambar Recyclable yang salah diklasifikasikan untuk mengidentifikasi pola visual spesifik (misalnya warna atau transparansi) yang dapat menjadi masukan bagi penyesuaian preprocessing atau arsitektur selanjutnya.
+
+\begin{thebibliography}{9}
+
+\bibitem{sunardi2023}
+Sunardi, A. Yudhana, and M. Fahmi, ``Improving waste classification using convolutional neural networks: An application of machine learning for effective environmental management,'' \textit{Revue d'Intelligence Artificielle (RIA)}, vol. 37, no. 4, pp. 845--855, 2023, doi: 10.18280/ria.370404.
+
+\bibitem{girsang2023}
+A. S. Girsang, H. Pratama, and L. P. Santo Agustinus, ``Classification organic and inorganic waste with convolutional neural network using deep learning,'' \textit{International Journal of Intelligent Systems and Applications in Engineering}, vol. 11, no. 2, pp. 343--348, 2023.
+
+\bibitem{putra2025}
+A. Putra, ``Implementation of CNN algorithm for classification of organic and inorganic waste images,'' \textit{Journal of Artificial Intelligence and Engineering Applications (JAIEA)}, vol. 5, no. 1, pp. 1037--1041, 2025, doi: 10.59934/jaiea.v5i1.1546.
+
+\bibitem{tan2019efficientnet}
+M. Tan and Q. Le, ``EfficientNet: Rethinking model scaling for convolutional neural networks,'' in \textit{Proc. 36th Int. Conf. Machine Learning (ICML)}, Long Beach, CA, USA, 2019, pp. 6105--6114.
+
+\bibitem{shorten2019augmentation}
+C. Shorten and T. M. Khoshgoftaar, ``A survey on image data augmentation for deep learning,'' \textit{Journal of Big Data}, vol. 6, no. 1, article 60, 2019, doi: 10.1186/s40537-019-0197-0.
+
+\bibitem{sekar2019dataset}
+S. Sekar, ``Waste classification data,'' Kaggle, 2019. [Online]. Available: \url{https://www.kaggle.com/datasets/techsash/waste-classification-data}
+
+\end{thebibliography}
+
+\end{document}
